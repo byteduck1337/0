@@ -125,6 +125,11 @@ padding: 12px 18px;
 .btn-ghost { background: none; border: none; color: var(--text-secondary); font-weight: 500; }
 .btn-ghost:hover { color: var(--text); }
 
+#btn-scan { display: none; }
+@media (pointer: coarse) {
+  #btn-scan { display: inline-flex; }
+}
+
 .net-strip {
 display: inline-flex;
 align-items: center;
@@ -571,6 +576,93 @@ text-align: center;
 }
 
 .toast.out { opacity: 0; }
+
+.mode-selector {
+  display: flex;
+  gap: 4px;
+  background: var(--glass);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  width: 100%;
+}
+.mode-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.mode-btn:hover { color: var(--text); }
+.mode-btn.active {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.mode-btn .icon { width: 16px; height: 16px; }
+.mode-desc {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.4;
+  margin-top: -4px;
+  max-width: 340px;
+}
+.btn-full { width: 100%; }
+
+.wait-mode {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.wait-mode.secret { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+
+.mode-badge {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.mode-badge.fast { background: var(--glass); color: var(--text-secondary); border: 1px solid var(--border); }
+.mode-badge.secret { background: var(--primary); color: var(--primary-text); }
+
+.verify-hint {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin-bottom: 14px;
+}
+.verify-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.verify-actions button { flex: 1; }
+
+#message-input:disabled,
+.send-btn:disabled,
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 
 @media (max-width: 700px) {
 #app { border: none; max-width: 100%; }

@@ -338,6 +338,10 @@ const UI = {
     badge.classList.remove('hidden');
   },
 
+  connected(words) {
+    return this.enterChat(words, (typeof Session !== 'undefined' && Session.security) || 'fast');
+  },
+
   enterChat(words, security) {
     this.sasWords = words;
     this.el('sas-words').textContent = words.join(' · ') || '—';

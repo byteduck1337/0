@@ -9,13 +9,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://stable.okeysexsex.workers.dev wss://stable.okeysexsex.workers.dev; media-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
 <title>/0byte/</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='16' fill='%23fff' text-anchor='middle'%3E0%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="qrcode.min.js"></script>
 <script src="jsQR.js"></script>
-<script defer src="crypto.js?v=6"></script>
-<script defer src="webrtc.js?v=6"></script>
-<script defer src="transfer.js?v=6"></script>
-<script defer src="ui.js?v=6"></script>
+<script defer src="crypto.js?v=7"></script>
+<script defer src="webrtc.js?v=8"></script>
+<script defer src="transfer.js?v=8"></script>
+<script defer src="ui.js?v=8"></script>
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -55,7 +55,7 @@
     <span>Секретный</span>
   </button>
 </div>
-<p id="mode-desc" class="mode-desc">DTLS-шифрование.</p>
+<p id="mode-desc" class="mode-desc">DTLS-шифрование. Сверьте код сессии — без проверки возможен MITM.</p>
 
 <button id="btn-create" class="btn-primary btn-big"><svg class="icon"><use href="#i-plus"></use></svg><span>Создать комнату</span></button>
 <div class="divider"><span>или</span></div>
@@ -135,6 +135,7 @@
 <button id="verify-confirm" class="btn-primary">Слова совпали</button>
 <button id="verify-abort" class="btn-secondary">Прервать</button>
 </div>
+<button id="verify-skip" class="btn-secondary skip hidden">Продолжить без проверки — сессия уязвима к MITM</button>
 </div>
 </div>
 </div>

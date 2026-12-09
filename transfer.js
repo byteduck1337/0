@@ -19,18 +19,7 @@ const Transfer = (() => {
 
   function newId() { return crypto.getRandomValues(new Uint32Array(1))[0]; }
 
-  async function control(obj) {
-    if (Session.security === 'secret') {
-      if (!dc || dc.readyState !== 'open' || !Session.appKey || !Session.verified) return;
-      try {
-        const env = await CryptoSystem.seal(Session.appKey, obj);
-        dc.send(JSON.stringify({ type: 'enc', ...env }));
-      } catch (e) {}
-    } else {
-      if (!dc || dc.readyState !== 'open') return;
-      try { dc.send(JSON.stringify(obj)); } catch (e) {}
-    }
-  }
+  function control(obj) { return Session._sendApp(obj); }
 
   function waitDrain(channel) {
     return new Promise((resolve) => {
@@ -95,16 +84,13 @@ const Transfer = (() => {
 
   async function send(file) {
     if (!dc || dc.readyState !== 'open') { UI.toast('Нет соединения'); return; }
-    if (Session.security === 'secret' && !Session.verified) {
-      UI.toast('Подтвердите код безопасности');
-      return;
-    }
+    if (!Session.verified) { UI.toast('Подтвердите код безопасности'); return; }
     const channel = dc;
     const id = newId();
-    const state = { cancelled: false };
-    out.set(id, state);
     const mime = (file.type || 'application/octet-stream').slice(0, 100);
     const ui = UI.fileBubble({ id, name: file.name, size: file.size, mime, mine: true, file });
+    const state = { cancelled: false, ui };
+    out.set(id, state);
     await control({ type: 'file-meta', id, name: file.name.slice(0, 255), size: file.size, mime });
 
     let offset = 0;
@@ -119,6 +105,12 @@ const Transfer = (() => {
           return;
         }
         if (channel.bufferedAmount > HIGH) await waitDrain(channel);
+        if (state.cancelled || channel.readyState !== 'open') {
+          await control({ type: 'file-cancel', id });
+          ui.cancelled();
+          out.delete(id);
+          return;
+        }
         const slice = await file.slice(offset, offset + MAX_DATA).arrayBuffer();
         const packet = await packChunk(id, seq, slice);
         if (!packet) { ui.failed(); out.delete(id); return; }
@@ -167,7 +159,12 @@ const Transfer = (() => {
     if (!t || t.cancelled) return;
     if (parsed.seq < t.nextSeq) return;
     t.nextSeq = parsed.seq + 1;
-    const data = parsed.data;
+    let data = parsed.data;
+    if (t.received + data.byteLength > t.size) {
+      const allowed = t.size - t.received;
+      if (allowed <= 0) return;
+      data = data.subarray(0, allowed);
+    }
     if (t.writable && !t.pending) {
       try { await t.writable.write(data); }
       catch (e) { t.writable = null; t.parts.push(data); }
@@ -225,7 +222,10 @@ const Transfer = (() => {
   }
 
   function abortAll() {
-    for (const s of out.values()) s.cancelled = true;
+    for (const s of out.values()) {
+      s.cancelled = true;
+      try { s.ui.cancelled(); } catch (e) {}
+    }
     for (const t of inc.values()) {
       t.cancelled = true;
       if (t.writable) { try { t.writable.abort(); } catch (e) {} }

@@ -11,6 +11,7 @@ const WORD_LIST = [
 class CryptoSystem {
   static encoder = new TextEncoder();
   static decoder = new TextDecoder();
+  static REPLAY_WINDOW = 120000;
 
   static randomBytes(n) { return crypto.getRandomValues(new Uint8Array(n)); }
 
@@ -45,17 +46,27 @@ class CryptoSystem {
     return { roomId, key };
   }
 
-  static async seal(key, obj) {
+  static async seal(key, obj, seq) {
+    if (typeof seq !== 'number' || !Number.isFinite(seq) || seq < 1) throw new Error('bad seq');
     const iv = this.randomBytes(12);
+    const ts = Date.now();
+    const aad = this.encoder.encode('t:' + ts + '|n:' + seq);
     const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv }, key, this.encoder.encode(JSON.stringify(obj))
+      { name: 'AES-GCM', iv, additionalData: aad }, key, this.encoder.encode(JSON.stringify(obj))
     );
-    return { i: this.b64encode(iv), c: this.b64encode(ct) };
+    return { i: this.b64encode(iv), c: this.b64encode(ct), t: ts, n: seq };
   }
 
-  static async open(key, envelope) {
+  static async open(key, envelope, minN) {
+    if (!envelope || typeof envelope !== 'object') throw new Error('bad envelope');
+    if (typeof envelope.t !== 'number' || !Number.isFinite(envelope.t)) throw new Error('bad timestamp');
+    if (typeof envelope.n !== 'number' || !Number.isFinite(envelope.n)) throw new Error('bad counter');
+    if (typeof envelope.i !== 'string' || typeof envelope.c !== 'string') throw new Error('bad payload');
+    if (Math.abs(Date.now() - envelope.t) > this.REPLAY_WINDOW) throw new Error('expired');
+    if (envelope.n <= (minN || 0)) throw new Error('replay');
+    const aad = this.encoder.encode('t:' + envelope.t + '|n:' + envelope.n);
     const pt = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: this.b64decode(envelope.i) },
+      { name: 'AES-GCM', iv: this.b64decode(envelope.i), additionalData: aad },
       key, this.b64decode(envelope.c)
     );
     return JSON.parse(this.decoder.decode(pt));

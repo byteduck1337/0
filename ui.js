@@ -76,6 +76,7 @@ const UI = {
     e('sas-close').addEventListener('click', () => this.closeModal('sas-modal'));
     e('verify-confirm').addEventListener('click', () => this.confirmVerify());
     e('verify-abort').addEventListener('click', () => this.abortVerify());
+    e('verify-skip').addEventListener('click', () => this.skipVerify());
     e('scan-close').addEventListener('click', () => this.closeScanner());
     e('scan-file-btn').addEventListener('click', () => e('scan-file').click());
     e('scan-file').addEventListener('change', (ev) => {
@@ -131,8 +132,8 @@ const UI = {
 
   updateModeDesc() {
     this.el('mode-desc').textContent = Settings.security === 'secret'
-      ? 'DTLS + X25519/AES-GCM.'
-      : 'DTLS-шифрование.';
+      ? 'DTLS + X25519 + AES-GCM. Отправка заблокирована до сверки кода.'
+      : 'DTLS-шифрование. Сверьте код сессии — без проверки возможен MITM.';
   },
 
   setWaitMode(security) {
@@ -164,7 +165,7 @@ const UI = {
       if (data.rooms !== 'ok') {
         this.setNet('bad', 'Воркер без Durable Object binding');
         if (notify) this.toast('Привязка ROOMS не найдена');
-      } else if (!data.transports || data.transports.indexOf('sse') === -1) {
+      } else if (!Array.isArray(data.transports) || data.transports.indexOf('sse') === -1) {
         this.setNet('warn', 'Старая версия воркера');
         if (notify) this.toast('Задеплойте новый worker.js');
       } else {
@@ -217,9 +218,12 @@ const UI = {
       if (/онлайн|подключён|WebSocket|резервный|connected|complete|настроен|получен/.test(map[id])) node.classList.add('good');
       else if (/проверка|переподключение|checking|connecting/.test(map[id])) node.classList.add('warn');
     }
+    const hasTurn = this.diagData.turn === 'настроен';
+    const toggle = this.el('relay-toggle');
+    if (toggle) toggle.disabled = !hasTurn;
     const hint = this.el('relay-hint');
     if (hint) {
-      hint.textContent = this.diagData.turn === 'настроен'
+      hint.textContent = hasTurn
         ? 'Трафик пойдёт через TURN и скроет ваш IP.'
         : 'TURN не настроен на воркере — режим недоступен.';
     }
@@ -338,10 +342,6 @@ const UI = {
     badge.classList.remove('hidden');
   },
 
-  connected(words) {
-    return this.enterChat(words, (typeof Session !== 'undefined' && Session.security) || 'fast');
-  },
-
   enterChat(words, security) {
     this.sasWords = words;
     this.el('sas-words').textContent = words.join(' · ') || '—';
@@ -356,28 +356,46 @@ const UI = {
     this.el('message-input').focus();
   },
 
-  showVerify(words) {
+  showVerify(words, allowSkip) {
     this.sasWords = words;
     this.el('sas-words').textContent = words.join(' · ') || '—';
     this.el('verify-sas').textContent = words.join(' · ') || '—';
     this.el('status-dot').classList.add('online');
-    this.el('peer-status').textContent = 'ожидает подтверждения';
-    this.setModeBadge('secret');
+    this.el('peer-status').textContent = allowSkip ? 'сверьте код' : 'ожидает подтверждения';
+    this.setModeBadge(Session.security || 'secret');
+    this.el('sas-pill').classList.remove('unverified');
+    this.el('mode-badge').classList.remove('unverified');
     this.addSystem('Соединение установлено. Сверьте код безопасности.');
     this.setComposerEnabled(false);
+    const skipBtn = this.el('verify-skip');
+    if (skipBtn) skipBtn.classList.toggle('hidden', !allowSkip);
     this.openModal('verify-modal');
   },
 
   async confirmVerify() {
-    if (!Session.verified) {
-      Session.verified = true;
-      this.closeModal('verify-modal');
-      this.setComposerEnabled(true);
-      this.el('peer-status').textContent = 'онлайн';
-      this.addSystem('Код подтверждён');
-      await Session.sendProfile();
-      this.el('message-input').focus();
-    }
+    if (Session.verified) return;
+    Session.verified = true;
+    this.closeModal('verify-modal');
+    this.setComposerEnabled(true);
+    this.el('peer-status').textContent = 'онлайн';
+    this.el('sas-pill').classList.remove('unverified');
+    this.el('mode-badge').classList.remove('unverified');
+    this.addSystem('Код подтверждён');
+    await Session.sendProfile();
+    this.el('message-input').focus();
+  },
+
+  skipVerify() {
+    if (Session.verified) return;
+    Session.verified = true;
+    this.closeModal('verify-modal');
+    this.setComposerEnabled(true);
+    this.el('peer-status').textContent = 'онлайн · не проверено';
+    this.el('sas-pill').classList.add('unverified');
+    this.el('mode-badge').classList.add('unverified');
+    this.addSystem('Проверка кода пропущена — соединение уязвимо к MITM.');
+    Session.sendProfile();
+    this.el('message-input').focus();
   },
 
   abortVerify() {
@@ -423,10 +441,7 @@ const UI = {
     const input = this.el('message-input');
     const text = input.value.trim();
     if (!text) return;
-    if (Session.security === 'secret' && !Session.verified) {
-      this.toast('Подтвердите код безопасности');
-      return;
-    }
+    if (!Session.verified) { this.toast('Подтвердите код безопасности'); return; }
     const ok = await Session.sendText(text.slice(0, 16000));
     if (!ok) { this.toast('Нет соединения'); return; }
     this.addMessage({ mine: true, text: text.slice(0, 16000), ts: Date.now() });
@@ -439,7 +454,7 @@ const UI = {
     const input = this.el('message-input');
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
-    if (Session.security === 'secret' && !Session.verified) return;
+    if (!Session.verified) return;
     const now = Date.now();
     if (now - this.lastTypingSent > 1500) {
       this.lastTypingSent = now;
@@ -649,7 +664,7 @@ const UI = {
 
   openSettings() {
     this.el('name-input').value = Settings.displayName;
-    this.el('relay-toggle').checked = Settings.relayOnly;
+    this.el('relay-toggle').checked = Settings.relayOnly && this.diagData.turn === 'настроен';
     this.renderDiag();
     this.openModal('settings-modal');
   },
@@ -672,7 +687,10 @@ const UI = {
     this.el('peer-status').textContent = 'офлайн';
     this.el('status-dot').classList.remove('online');
     this.el('typing-bar').classList.add('hidden');
-    this.el('mode-badge').classList.add('hidden');
+    const badge = this.el('mode-badge');
+    badge.classList.add('hidden');
+    badge.classList.remove('unverified');
+    this.el('sas-pill').classList.remove('unverified');
     this.closeModal('verify-modal');
     this.diag({ signal: 'idle', ice: 'idle', sdp: '—', room: '—' });
     this.showScreen('home');

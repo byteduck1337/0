@@ -164,11 +164,28 @@ const Session = {
   closedByUser: false,
   restartTimer: null,
   hasTurn: false,
+  generation: 0,
+  outSignalN: 0,
+  inSignalMaxN: 0,
+  outAppN: 0,
+  inAppMaxN: 0,
+  signalQueue: Promise.resolve(),
+  appQueue: Promise.resolve(),
 
   myKp: null, myAlg: null,
   appKey: null, appSharedSecret: null,
   sasWords: [], verified: false,
   kxReady: null, kxResolve: null,
+
+  resetSignalCounters() {
+    this.outSignalN = 0;
+    this.inSignalMaxN = 0;
+  },
+
+  resetAppCounters() {
+    this.outAppN = 0;
+    this.inAppMaxN = 0;
+  },
 
   async create(security) {
     this.close();
@@ -259,14 +276,43 @@ const Session = {
     UI.diag({ signal: labels[state] || state });
     if (state === 'full') { UI.fatal('Комната уже занята двумя устройствами'); return; }
     if (state === 'expired') { UI.fatal('Срок действия комнаты истёк'); return; }
-    if ((state === 'ws' || state === 'sse') && this.mode === 'guest') this.send({ type: 'hello' });
     UI.signalState(state === 'reconnect' ? 'waiting' : 'linked');
   },
 
-  async send(obj) {
-    if (!this.key) return;
-    const envelope = await CryptoSystem.seal(this.key, obj);
-    Net.send(JSON.stringify(envelope));
+  send(obj) {
+    const gen = this.generation;
+    const task = async () => {
+      if (gen !== this.generation) return false;
+      if (!this.key) return false;
+      this.outSignalN += 1;
+      const envelope = await CryptoSystem.seal(this.key, obj, this.outSignalN);
+      Net.send(JSON.stringify(envelope));
+      return true;
+    };
+    this.signalQueue = this.signalQueue.then(task, task);
+    return this.signalQueue;
+  },
+
+  _sendApp(msg) {
+    const gen = this.generation;
+    const task = async () => {
+      if (gen !== this.generation) return false;
+      if (!this.dc || this.dc.readyState !== 'open') return false;
+      if (!this.verified) return false;
+      if (this.security === 'secret') {
+        if (!this.appKey) return false;
+        try {
+          this.outAppN += 1;
+          const env = await CryptoSystem.seal(this.appKey, msg, this.outAppN);
+          this.dc.send(JSON.stringify({ type: 'enc', ...env }));
+          return true;
+        } catch (e) { return false; }
+      }
+      try { this.dc.send(JSON.stringify(msg)); return true; }
+      catch (e) { return false; }
+    };
+    this.appQueue = this.appQueue.then(task, task);
+    return this.appQueue;
   },
 
   async restartKx() {
@@ -274,6 +320,7 @@ const Session = {
     this.appKey = null;
     this.verified = false;
     this.sasWords = [];
+    this.resetAppCounters();
     this._newKxPromise();
     const { kp, alg } = await CryptoSystem.generateKeyPair();
     this.myKp = kp;
@@ -305,6 +352,8 @@ const Session = {
     try { m = JSON.parse(raw); } catch (e) { return; }
 
     if (m.type === 'peer-joined') {
+      clearTimeout(this.restartTimer);
+      this.resetSignalCounters();
       UI.signalState('paired');
       if (this.security === 'secret') await this.restartKx();
       if (this.mode === 'host') await this.makeOffer();
@@ -318,7 +367,11 @@ const Session = {
     if (!m.i || !m.c) return;
 
     let msg;
-    try { msg = await CryptoSystem.open(this.key, m); } catch (e) { return; }
+    try {
+      msg = await CryptoSystem.open(this.key, m, this.inSignalMaxN);
+    } catch (e) { return; }
+    if (m.n > this.inSignalMaxN) this.inSignalMaxN = m.n;
+    if (!msg || typeof msg !== 'object' || !msg.type) return;
 
     if (msg.type === 'kx-pub') { await this.handleKx(msg); return; }
 
@@ -375,7 +428,13 @@ const Session = {
   scheduleRestart() {
     if (this.closedByUser) return;
     clearTimeout(this.restartTimer);
-    this.restartTimer = setTimeout(() => this.restartPeer(), 700);
+    const dcOpen = this.dc && this.dc.readyState === 'open';
+    const delay = dcOpen ? 3000 : 700;
+    this.restartTimer = setTimeout(() => {
+      if (this.closedByUser) return;
+      if (this.dc && this.dc.readyState === 'open') return;
+      this.restartPeer();
+    }, delay);
   },
 
   restartPeer() {
@@ -417,15 +476,16 @@ const Session = {
         this.sasWords = words;
         this.verified = false;
         UI.showScreen('chat');
-        UI.showVerify(words);
+        UI.showVerify(words, false);
       } else {
         let words = [];
         try {
           words = await CryptoSystem.sas(this.pc.localDescription.sdp, this.pc.remoteDescription.sdp);
         } catch (e) {}
         this.sasWords = words;
-        UI.enterChat(words, 'fast');
-        this.sendProfile();
+        this.verified = false;
+        UI.showScreen('chat');
+        UI.showVerify(words, true);
       }
     };
 
@@ -437,25 +497,12 @@ const Session = {
     dc.onmessage = (e) => Router.route(e.data);
   },
 
-  async _sendApp(msg) {
-    if (!this.dc || this.dc.readyState !== 'open') return false;
-    if (this.security === 'secret') {
-      if (!this.verified || !this.appKey) return false;
-      try {
-        const env = await CryptoSystem.seal(this.appKey, msg);
-        this.dc.send(JSON.stringify({ type: 'enc', ...env }));
-        return true;
-      } catch (e) { return false; }
-    }
-    try { this.dc.send(JSON.stringify(msg)); return true; }
-    catch (e) { return false; }
-  },
-
   sendProfile() { return this._sendApp({ type: 'profile', name: Settings.displayName }); },
   sendText(text) { return this._sendApp({ type: 'msg', text, ts: Date.now() }); },
   sendTyping() { return this._sendApp({ type: 'typing' }); },
 
   close() {
+    this.generation += 1;
     this.closedByUser = true;
     clearTimeout(this.restartTimer);
     Net.reset();
@@ -474,6 +521,10 @@ const Session = {
     this.myKp = null; this.myAlg = null;
     this.verified = false; this.sasWords = [];
     this.kxReady = null; this.kxResolve = null;
+    this.resetSignalCounters();
+    this.resetAppCounters();
+    this.signalQueue = Promise.resolve();
+    this.appQueue = Promise.resolve();
     history.replaceState(null, '', location.pathname);
   }
 };
@@ -488,7 +539,10 @@ const Router = {
     if (m.type === 'enc') {
       if (Session.security !== 'secret' || !Session.appKey) return;
       let plain;
-      try { plain = await CryptoSystem.open(Session.appKey, m); } catch (e) { return; }
+      try {
+        plain = await CryptoSystem.open(Session.appKey, m, Session.inAppMaxN);
+      } catch (e) { return; }
+      if (m.n > Session.inAppMaxN) Session.inAppMaxN = m.n;
       return this.handle(plain);
     }
 
@@ -496,6 +550,7 @@ const Router = {
   },
 
   handle(m) {
+    if (!m || typeof m !== 'object') return;
     if (m.type === 'msg') {
       UI.addMessage({ mine: false, text: String(m.text || '').slice(0, 16000), ts: Number(m.ts) || Date.now() });
     } else if (m.type === 'typing') {

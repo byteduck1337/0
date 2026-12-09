@@ -677,3 +677,24 @@ text-align: center;
 @media (prefers-reduced-motion: reduce) {
 *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.mode-badge.fast.unverified {
+  background: rgba(255, 200, 130, 0.12);
+  color: rgba(255, 220, 180, 0.92);
+  border: 1px solid rgba(255, 200, 130, 0.35);
+}
+.sas-pill.unverified {
+  border-color: rgba(255, 200, 130, 0.4);
+  color: rgba(255, 220, 180, 0.92);
+}
+.btn-secondary.skip {
+  width: 100%;
+  margin-top: 8px;
+  color: rgba(255, 200, 130, 0.9);
+  border-color: rgba(255, 200, 130, 0.35);
+  font-size: 0.82rem;
+  padding: 10px 12px;
+}
+.btn-secondary.skip:hover {
+  background: rgba(255, 200, 130, 0.08);
+  border-color: rgba(255, 200, 130, 0.6);
+}
